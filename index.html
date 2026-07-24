@@ -1,0 +1,336 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Axologic Image Compressor</title>
+    <style>
+        /* Modernes, dunkles UI passend zu einem Tech-Portfolio */
+        :root {
+            --bg-color: #0f172a;
+            --panel-bg: #1e293b;
+            --accent: #3b82f6;
+            --accent-hover: #2563eb;
+            --text-main: #f8fafc;
+            --text-muted: #94a3b8;
+        }
+
+        body {
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+            background-color: var(--bg-color);
+            color: var(--text-main);
+            margin: 0;
+            padding: 2rem;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+
+        .container {
+            max-width: 1000px;
+            width: 100%;
+        }
+
+        .header {
+            text-align: center;
+            margin-bottom: 3rem;
+        }
+
+        .header h1 {
+            font-size: 2.5rem;
+            margin-bottom: 0.5rem;
+            letter-spacing: -0.05em;
+        }
+
+        /* Drag & Drop Zone */
+        .upload-zone {
+            background-color: var(--panel-bg);
+            border: 2px dashed var(--accent);
+            border-radius: 12px;
+            padding: 4rem 2rem;
+            text-align: center;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            margin-bottom: 2rem;
+        }
+
+        .upload-zone:hover {
+            background-color: rgba(59, 130, 246, 0.1);
+        }
+
+        #fileInput {
+            display: none;
+        }
+
+        /* Vorher-Nachher Bereich */
+        .preview-container {
+            display: none; /* Wird erst eingeblendet, wenn ein Bild da ist */
+            grid-template-columns: 1fr 1fr;
+            gap: 2rem;
+            margin-bottom: 2rem;
+        }
+
+        .preview-box {
+            background-color: var(--panel-bg);
+            border-radius: 12px;
+            padding: 1rem;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+
+        .preview-box h3 {
+            margin-top: 0;
+            color: var(--text-muted);
+        }
+
+        .preview-box img, .preview-box canvas {
+            max-width: 100%;
+            border-radius: 8px;
+            background-image: linear-gradient(45deg, #333 25%, transparent 25%), 
+                              linear-gradient(-45deg, #333 25%, transparent 25%), 
+                              linear-gradient(45deg, transparent 75%, #333 75%), 
+                              linear-gradient(-45deg, transparent 75%, #333 75%);
+            background-size: 20px 20px;
+            background-position: 0 0, 0 10px, 10px -10px, -10px 0px;
+        }
+
+        .stats {
+            margin-top: 1rem;
+            font-size: 0.9rem;
+            color: var(--accent);
+            font-family: monospace;
+        }
+
+        /* Aktionsbereich */
+        .actions {
+            display: none;
+            justify-content: center;
+            gap: 1rem;
+        }
+
+        button {
+            background-color: var(--accent);
+            color: white;
+            border: none;
+            padding: 1rem 2rem;
+            border-radius: 8px;
+            font-size: 1rem;
+            font-weight: bold;
+            cursor: pointer;
+            transition: background-color 0.2s;
+        }
+
+        button:hover {
+            background-color: var(--accent-hover);
+        }
+
+        /* Der Slider zur Kontrolle der Farbmenge */
+        .control-panel {
+            background-color: var(--panel-bg);
+            padding: 1rem 2rem;
+            border-radius: 12px;
+            margin-bottom: 2rem;
+            display: none;
+            align-items: center;
+            justify-content: space-between;
+        }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <div class="header">
+        <h1>Axologic Image Compressor</h1>
+        <p style="color: var(--text-muted);">Reduziert Bilder extrem durch Farbreduktion, ohne die Dimensionen zu ändern.</p>
+    </div>
+
+    <!-- Upload Bereich -->
+    <div class="upload-zone" id="dropZone">
+        <h2>Bild hier ablegen</h2>
+        <p>oder klicken zum Auswählen (JPG, PNG)</p>
+        <input type="file" id="fileInput" accept="image/png, image/jpeg">
+    </div>
+
+    <!-- Steuerung -->
+    <div class="control-panel" id="controlPanel">
+        <label for="colorDepth">Farb-Tiefe (Quantisierungs-Level): <span id="levelValue">4</span></label>
+        <input type="range" id="colorDepth" min="2" max="16" value="4" step="1">
+    </div>
+
+    <!-- Vorher / Nachher Ansicht -->
+    <div class="preview-container" id="previewContainer">
+        <div class="preview-box">
+            <h3>Original</h3>
+            <img id="originalImg" alt="Original">
+            <div class="stats" id="originalStats">Größe wird berechnet...</div>
+        </div>
+        <div class="preview-box">
+            <h3>Kompression (Retro-Effekt)</h3>
+            <!-- Das Canvas ist unsere unsichtbare Werkbank, die wir hier sichtbar machen -->
+            <canvas id="resultCanvas"></canvas>
+            <div class="stats" id="resultStats">Größe wird berechnet...</div>
+        </div>
+    </div>
+
+    <!-- Download -->
+    <div class="actions" id="actionPanel">
+        <button id="downloadBtn">Als optimiertes PNG herunterladen</button>
+    </div>
+</div>
+
+<script>
+    // Referenzen zu den HTML Elementen holen
+    const dropZone = document.getElementById('dropZone');
+    const fileInput = document.getElementById('fileInput');
+    const previewContainer = document.getElementById('previewContainer');
+    const originalImg = document.getElementById('originalImg');
+    const resultCanvas = document.getElementById('resultCanvas');
+    const actionPanel = document.getElementById('actionPanel');
+    const downloadBtn = document.getElementById('downloadBtn');
+    const controlPanel = document.getElementById('controlPanel');
+    const colorDepthSlider = document.getElementById('colorDepth');
+    const levelValueText = document.getElementById('levelValue');
+    
+    let originalFile = null;
+
+    // --- EVENT LISTENERS FÜR UPLOAD ---
+    
+    // Klick auf das Feld öffnet den Datei-Dialog
+    dropZone.addEventListener('click', () => fileInput.click());
+
+    // Datei wurde ausgewählt
+    fileInput.addEventListener('change', (e) => {
+        if (e.target.files.length > 0) {
+            handleFile(e.target.files[0]);
+        }
+    });
+
+    // Drag & Drop Effekte
+    dropZone.addEventListener('dragover', (e) => {
+        e.preventDefault();
+        dropZone.style.backgroundColor = 'rgba(59, 130, 246, 0.1)';
+    });
+
+    dropZone.addEventListener('dragleave', (e) => {
+        e.preventDefault();
+        dropZone.style.backgroundColor = 'var(--panel-bg)';
+    });
+
+    dropZone.addEventListener('drop', (e) => {
+        e.preventDefault();
+        dropZone.style.backgroundColor = 'var(--panel-bg)';
+        if (e.dataTransfer.files.length > 0) {
+            handleFile(e.dataTransfer.files[0]);
+        }
+    });
+
+    // --- BILD VERARBEITEN ---
+
+    function handleFile(file) {
+        if (!file.type.match('image.*')) {
+            alert('Bitte wähle ein Bild (JPG oder PNG) aus.');
+            return;
+        }
+
+        originalFile = file;
+        
+        // Dateigröße des Originals anzeigen
+        const origSize = (file.size / 1024).toFixed(2);
+        document.getElementById('originalStats').innerText = `Originalgröße: ${origSize} KB`;
+
+        // Datei im Browser lesen und anzeigen
+        const reader = new FileReader();
+        reader.onload = (e) => {
+            originalImg.src = e.target.result;
+            
+            // Wenn das Bild geladen ist, starten wir den Algorithmus
+            originalImg.onload = () => {
+                // UI Elemente einblenden
+                dropZone.style.display = 'none';
+                previewContainer.style.display = 'grid';
+                actionPanel.style.display = 'flex';
+                controlPanel.style.display = 'flex';
+                
+                processImage(); // Algorithmus starten
+            }
+        };
+        reader.readAsDataURL(file);
+    }
+
+    // Wenn der Slider bewegt wird, berechne das Bild neu
+    colorDepthSlider.addEventListener('input', (e) => {
+        levelValueText.innerText = e.target.value;
+        if(originalImg.src) {
+            processImage();
+        }
+    });
+
+    // --- DER KERN-ALGORITHMUS ---
+
+    function processImage() {
+        const ctx = resultCanvas.getContext('2d');
+        
+        // Canvas exakt so groß machen wie das Originalbild
+        resultCanvas.width = originalImg.naturalWidth;
+        resultCanvas.height = originalImg.naturalHeight;
+
+        // Bild auf das Canvas zeichnen
+        ctx.drawImage(originalImg, 0, 0);
+
+        // ALLE Pixel-Daten (Rot, Grün, Blau, Transparenz) aus dem Canvas holen
+        const imageData = ctx.getImageData(0, 0, resultCanvas.width, resultCanvas.height);
+        const data = imageData.data;
+
+        // Dies ist der Faktor, mit dem wir die Farben hart "abrunden"
+        // (Dein Konzept der begrenzten Buchstaben/Zahlen)
+        const levels = parseInt(colorDepthSlider.value);
+        const factor = 255 / (levels - 1);
+
+        // Wir gehen in 4er-Schritten durch die riesige Liste (R, G, B, Alpha)
+        for (let i = 0; i < data.length; i += 4) {
+            // Rot, Grün und Blau auf die nächste grobe Stufe runden
+            data[i]     = Math.round((data[i] / factor)) * factor;     // Rot
+            data[i + 1] = Math.round((data[i + 1] / factor)) * factor; // Grün
+            data[i + 2] = Math.round((data[i + 2] / factor)) * factor; // Blau
+            // data[i+3] ist Transparenz (Alpha), die lassen wir unangetastet
+        }
+
+        // Die veränderten Pixel zurück auf das Canvas schreiben
+        ctx.putImageData(imageData, 0, 0);
+
+        // --- MAGIE: Dateigröße des komprimierten PNGs schätzen ---
+        // Wir wandeln das Canvas-Ergebnis in einen Data-String um, 
+        // um zu messen, wie klein die Datei geworden ist.
+        const dataUrl = resultCanvas.toDataURL('image/png');
+        
+        // Formel zur Berechnung der Größe eines Base64 Strings in KB
+        const sizeInBytes = Math.round((dataUrl.length - 'data:image/png;base64,'.length) * 3 / 4);
+        const resultSize = (sizeInBytes / 1024).toFixed(2);
+        
+        // Ersparnis berechnen
+        const origSize = originalFile.size / 1024;
+        const savedPercent = Math.round(100 - ((sizeInBytes / originalFile.size) * 100));
+        
+        document.getElementById('resultStats').innerText = 
+            `Neue Größe: ${resultSize} KB ( -${savedPercent}% )`;
+    }
+
+    // --- DOWNLOAD FUNKTION ---
+    
+    downloadBtn.addEventListener('click', () => {
+        // Das manipulierte Bild vom Canvas in eine echte PNG URL umwandeln
+        const imageToDownload = resultCanvas.toDataURL("image/png");
+        
+        // Einen unsichtbaren Link erstellen, klicken und wieder löschen
+        const link = document.createElement('a');
+        link.download = `axologic_compressed_${Date.now()}.png`;
+        link.href = imageToDownload;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+    });
+
+</script>
+</body>
+</html>
